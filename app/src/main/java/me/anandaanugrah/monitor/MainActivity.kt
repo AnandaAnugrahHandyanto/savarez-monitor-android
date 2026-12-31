@@ -103,7 +103,9 @@ data class ServiceStatus(
     val name: String,
     val url: String,
     val up: Boolean,
-    val latencyMs: Long
+    val latencyMs: Long,
+    val uptime24hPercent: Double? = null,
+    val heartbeats: List<Int> = emptyList()
 )
 
 class MainActivity : ComponentActivity() {
@@ -225,11 +227,12 @@ private suspend fun fetchMetricsOnly(
     activeIp: String,
     mode: String,
     hostname: String,
-    osName: String
+    osName: String,
+    prev: ServerMetrics
 ): ServerMetrics = withContext(Dispatchers.IO) {
     val base = "http://$activeIp:19999"
 
-    var cpuPct = 0.0
+    var cpuPct = prev.cpuPercent
     try {
         val (c, b) = httpGet("$base/api/v1/data?chart=system.cpu&after=-5&points=1&format=json")
         if (c == 200) {
@@ -240,12 +243,14 @@ private suspend fun fetchMetricsOnly(
                 for (i in 1 until row.length()) {
                     sum += row.optDouble(i, 0.0)
                 }
-                cpuPct = sum.coerceIn(0.0, 100.0)
+                if (sum > 0.0 || prev.cpuPercent == 0.0) {
+                    cpuPct = sum.coerceIn(0.0, 100.0)
+                }
             }
         }
     } catch (_: Exception) {}
 
-    var ramPct = 0.0
+    var ramPct = prev.ramPercent
     try {
         val (c, b) = httpGet("$base/api/v1/data?chart=system.ram&after=-5&points=1&format=json")
         if (c == 200) {
@@ -389,6 +394,7 @@ private suspend fun fetchServicesOnly(activeIp: String): List<ServiceStatus> =
                 val hb = JSONObject(b2)
                 val groups = page.optJSONArray("publicGroupList")
                 val heartbeatList = hb.optJSONObject("heartbeatList")
+                val uptimeList = hb.optJSONObject("uptimeList")
                 val result = mutableListOf<ServiceStatus>()
                 if (groups != null) {
                     for (g in 0 until groups.length()) {
@@ -401,12 +407,28 @@ private suspend fun fetchServicesOnly(activeIp: String): List<ServiceStatus> =
                             val beats = heartbeatList?.optJSONArray(id)
                             var up = false
                             var pingMs = 0L
+                            val recentStatuses = mutableListOf<Int>()
                             if (beats != null && beats.length() > 0) {
+                                val startIdx = (beats.length() - 20).coerceAtLeast(0)
+                                for (bi in startIdx until beats.length()) {
+                                    recentStatuses.add(beats.getJSONObject(bi).optInt("status", 0))
+                                }
                                 val last = beats.getJSONObject(beats.length() - 1)
                                 up = last.optInt("status", 0) == 1
                                 pingMs = last.optLong("ping", 0L)
                             }
-                            result.add(ServiceStatus(name, url, up, pingMs))
+                            val uptime24 = uptimeList?.optDouble("${id}_24", Double.NaN)
+                                ?.takeIf { !it.isNaN() }?.times(100.0)
+                            result.add(
+                                ServiceStatus(
+                                    name = name,
+                                    url = url,
+                                    up = up,
+                                    latencyMs = pingMs,
+                                    uptime24hPercent = uptime24,
+                                    heartbeats = recentStatuses
+                                )
+                            )
                         }
                     }
                 }
@@ -502,7 +524,7 @@ fun SavarezMonitorApp() {
             }
 
             try {
-                val next = fetchMetricsOnly(activeIp, mode, hostname, osName)
+                val next = fetchMetricsOnly(activeIp, mode, hostname, osName, metrics)
                 metrics = next
                 cpuHistory = appendHistory(cpuHistory, next.cpuPercent.toFloat())
                 ramHistory = appendHistory(ramHistory, next.ramPercent.toFloat())
@@ -781,56 +803,83 @@ fun SavarezMonitorApp() {
                                     } catch (_: Exception) {}
                                 }
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(Modifier.weight(1f)) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(svc.name, fontWeight = FontWeight.SemiBold)
+                                            Spacer(Modifier.width(4.dp))
+                                            Icon(
+                                                Icons.Default.OpenInBrowser,
+                                                contentDescription = "Buka",
+                                                modifier = Modifier.size(14.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        val uptimeText = svc.uptime24hPercent?.let { " · ${"%.2f".format(it)}%" } ?: ""
+                                        Text(
+                                            "${svc.latencyMs} ms$uptimeText",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(svc.name, fontWeight = FontWeight.SemiBold)
+                                        IconButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    val updated = pingSingleService(svc.name, svc.url)
+                                                    services = services.map {
+                                                        if (it.name == svc.name) updated.copy(
+                                                            uptime24hPercent = it.uptime24hPercent,
+                                                            heartbeats = it.heartbeats
+                                                        ) else it
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Refresh,
+                                                contentDescription = "Ping ulang",
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                         Spacer(Modifier.width(4.dp))
                                         Icon(
-                                            Icons.Default.OpenInBrowser,
-                                            contentDescription = "Buka",
-                                            modifier = Modifier.size(14.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            imageVector = if (svc.up) Icons.Default.CheckCircle else Icons.Default.CloudOff,
+                                            contentDescription = null,
+                                            tint = if (svc.up) Color(0xFF10B981) else MaterialTheme.colorScheme.error
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            if (svc.up) "UP" else "DOWN",
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (svc.up) Color(0xFF10B981) else MaterialTheme.colorScheme.error
                                         )
                                     }
-                                    Text(
-                                        "${svc.latencyMs} ms",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = {
-                                            scope.launch {
-                                                val updated = pingSingleService(svc.name, svc.url)
-                                                services = services.map { if (it.name == svc.name) updated else it }
-                                            }
-                                        },
-                                        modifier = Modifier.size(32.dp)
+                                if (svc.heartbeats.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().height(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
-                                        Icon(
-                                            Icons.Default.Refresh,
-                                            contentDescription = "Ping ulang",
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                        svc.heartbeats.forEach { st ->
+                                            val barColor = when (st) {
+                                                1 -> Color(0xFF10B981)
+                                                2 -> Color(0xFFF59E0B)
+                                                else -> Color(0xFFEF4444)
+                                            }
+                                            Surface(
+                                                color = barColor,
+                                                shape = RoundedCornerShape(3.dp),
+                                                modifier = Modifier.weight(1f).fillMaxHeight()
+                                            ) {}
+                                        }
                                     }
-                                    Spacer(Modifier.width(4.dp))
-                                    Icon(
-                                        imageVector = if (svc.up) Icons.Default.CheckCircle else Icons.Default.CloudOff,
-                                        contentDescription = null,
-                                        tint = if (svc.up) Color(0xFF10B981) else MaterialTheme.colorScheme.error
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        if (svc.up) "UP" else "DOWN",
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (svc.up) Color(0xFF10B981) else MaterialTheme.colorScheme.error
-                                    )
                                 }
                             }
                         }
@@ -923,6 +972,16 @@ private fun SparklineMetricCard(
                 color = accentColor,
                 modifier = Modifier.fillMaxWidth().height(52.dp)
             )
+            if (history.isNotEmpty()) {
+                val minH = history.minOrNull() ?: 0f
+                val maxH = history.maxOrNull() ?: 0f
+                val avgH = history.average().toFloat()
+                Text(
+                    text = "Min ${"%.1f".format(minH)} · Avg ${"%.1f".format(avgH)} · Max ${"%.1f".format(maxH)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -1054,23 +1113,26 @@ private fun SparklineChart(
 
         val linePath = Path()
         val fillPath = Path()
-
-        values.forEachIndexed { index, raw ->
+        val points = values.mapIndexed { index, raw ->
             val x = (startIndex + index) * stepX
             val normalized = ((raw - minVal) / range).coerceIn(0f, 1f)
             val y = size.height - (normalized * (size.height - 6f)) - 3f
-            if (index == 0) {
-                linePath.moveTo(x, y)
-                fillPath.moveTo(x, size.height)
-                fillPath.lineTo(x, y)
-            } else {
-                linePath.lineTo(x, y)
-                fillPath.lineTo(x, y)
-            }
+            Offset(x, y)
         }
 
-        val lastX = (startIndex + values.lastIndex) * stepX
-        fillPath.lineTo(lastX, size.height)
+        linePath.moveTo(points.first().x, points.first().y)
+        fillPath.moveTo(points.first().x, size.height)
+        fillPath.lineTo(points.first().x, points.first().y)
+
+        for (i in 0 until points.lastIndex) {
+            val p0 = points[i]
+            val p1 = points[i + 1]
+            val cx = (p0.x + p1.x) / 2f
+            linePath.cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
+            fillPath.cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
+        }
+
+        fillPath.lineTo(points.last().x, size.height)
         fillPath.close()
 
         drawPath(
