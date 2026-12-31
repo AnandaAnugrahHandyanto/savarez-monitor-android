@@ -1,6 +1,8 @@
 package me.anandaanugrah.monitor
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -8,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,10 +22,13 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Thermostat
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -47,6 +54,7 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 private const val MAX_HISTORY_POINTS = 30
 
@@ -57,6 +65,17 @@ data class DiskInfo(
     val totalGb: Double = 0.0
 )
 
+data class DiskIoInfo(
+    val readKb: Double = 0.0,
+    val writeKb: Double = 0.0
+)
+
+data class ContainerStat(
+    val name: String,
+    val cpuPercent: Double,
+    val memMb: Double
+)
+
 data class ServerMetrics(
     val activeHost: String = "",
     val connectionMode: String = "Offline",
@@ -65,8 +84,16 @@ data class ServerMetrics(
     val ramPercent: Double = 0.0,
     val cpuTempC: Double? = null,
     val fanRpm: Int? = null,
+    val netDownKbps: Double = 0.0,
+    val netUpKbps: Double = 0.0,
     val diskRoot: DiskInfo = DiskInfo(),
     val diskBackup: DiskInfo = DiskInfo(),
+    val ioRoot: DiskIoInfo = DiskIoInfo(),
+    val ioBackup: DiskIoInfo = DiskIoInfo(),
+    val load1: Double = 0.0,
+    val load5: Double = 0.0,
+    val load15: Double = 0.0,
+    val uptimeSec: Long = 0L,
     val osInfo: String = "-",
     val lastUpdated: String = "-",
     val error: String? = null
@@ -127,6 +154,21 @@ private fun fetchSingleValue(baseUrl: String, chart: String): Double? {
         if (row.length() < 2) null else row.optDouble(1, Double.NaN).takeIf { !it.isNaN() }
     } catch (_: Exception) {
         null
+    }
+}
+
+private fun fetchPairValues(baseUrl: String, chart: String): Pair<Double, Double> {
+    return try {
+        val (c, b) = httpGet("$baseUrl/api/v1/data?chart=$chart&after=-5&points=1&format=json")
+        if (c != 200) return 0.0 to 0.0
+        val data = JSONObject(b).optJSONArray("data") ?: return 0.0 to 0.0
+        if (data.length() == 0) return 0.0 to 0.0
+        val row = data.getJSONArray(0)
+        val a = if (row.length() > 1) abs(row.optDouble(1, 0.0)) else 0.0
+        val d = if (row.length() > 2) abs(row.optDouble(2, 0.0)) else 0.0
+        a to d
+    } catch (_: Exception) {
+        0.0 to 0.0
     }
 }
 
@@ -234,8 +276,28 @@ private suspend fun fetchMetricsOnly(
     val cpuTemp = fetchSingleValue(base, "sensors.temperature_coretemp-isa-0000_temp1_Package_id_0_input")
         ?: fetchSingleValue(base, "sensors.temperature_thinkpad-isa-0000_temp1_CPU_input")
     val fanRpm = fetchSingleValue(base, "sensors.fan_thinkpad-isa-0000_fan1_input")?.toInt()
+    val (netDown, netUp) = fetchPairValues(base, "net.enp0s25")
+    val (sdaRead, sdaWrite) = fetchPairValues(base, "disk.sda")
+    val (sdbRead, sdbWrite) = fetchPairValues(base, "disk.sdb")
     val diskRoot = fetchDiskInfo(base, "disk_space./")
     val diskBackup = fetchDiskInfo(base, "disk_space./mnt/backup")
+    val uptimeSec = fetchSingleValue(base, "system.uptime")?.toLong() ?: 0L
+
+    var l1 = 0.0
+    var l5 = 0.0
+    var l15 = 0.0
+    try {
+        val (c, b) = httpGet("$base/api/v1/data?chart=system.load&after=-5&points=1&format=json")
+        if (c == 200) {
+            val data = JSONObject(b).optJSONArray("data")
+            if (data != null && data.length() > 0) {
+                val row = data.getJSONArray(0)
+                l1 = row.optDouble(1, 0.0)
+                l5 = row.optDouble(2, 0.0)
+                l15 = row.optDouble(3, 0.0)
+            }
+        }
+    } catch (_: Exception) {}
 
     val timeText = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
 
@@ -247,12 +309,72 @@ private suspend fun fetchMetricsOnly(
         ramPercent = ramPct,
         cpuTempC = cpuTemp,
         fanRpm = fanRpm,
+        netDownKbps = netDown,
+        netUpKbps = netUp,
         diskRoot = diskRoot,
         diskBackup = diskBackup,
+        ioRoot = DiskIoInfo(sdaRead, sdaWrite),
+        ioBackup = DiskIoInfo(sdbRead, sdbWrite),
+        load1 = l1,
+        load5 = l5,
+        load15 = l15,
+        uptimeSec = uptimeSec,
         osInfo = osName,
         lastUpdated = timeText
     )
 }
+
+private suspend fun fetchContainersOnly(activeIp: String): List<ContainerStat> =
+    withContext(Dispatchers.IO) {
+        val base = "http://$activeIp:19999"
+        val names = mutableListOf<String>()
+        try {
+            val (c, b) = httpGet("$base/api/v1/charts", timeoutMs = 2500)
+            if (c == 200) {
+                val charts = JSONObject(b).optJSONObject("charts") ?: return@withContext emptyList()
+                val keys = charts.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    if (k.startsWith("cgroup_") && k.endsWith(".cpu") &&
+                        !k.contains("system_slice") && !k.contains("user_slice")
+                    ) {
+                        names.add(k.removePrefix("cgroup_").removeSuffix(".cpu"))
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            return@withContext emptyList()
+        }
+
+        names.sorted().map { name ->
+            var cpu = 0.0
+            try {
+                val (c, b) = httpGet("$base/api/v1/data?chart=cgroup_$name.cpu&after=-5&points=1&format=json")
+                if (c == 200) {
+                    val data = JSONObject(b).optJSONArray("data")
+                    if (data != null && data.length() > 0) {
+                        val row = data.getJSONArray(0)
+                        for (i in 1 until row.length()) cpu += row.optDouble(i, 0.0)
+                    }
+                }
+            } catch (_: Exception) {}
+
+            val memMb = fetchSingleValue(base, "cgroup_$name.mem_usage") ?: 0.0
+            ContainerStat(name = name, cpuPercent = cpu.coerceAtLeast(0.0), memMb = memMb.coerceAtLeast(0.0))
+        }.sortedByDescending { it.cpuPercent }
+    }
+
+private suspend fun pingSingleService(name: String, url: String): ServiceStatus =
+    withContext(Dispatchers.IO) {
+        val start = System.currentTimeMillis()
+        val ok = try {
+            val (code, _) = httpGet(url, timeoutMs = 2500)
+            code in 200..399
+        } catch (_: Exception) {
+            false
+        }
+        ServiceStatus(name, url, ok, System.currentTimeMillis() - start)
+    }
 
 private suspend fun fetchServicesOnly(activeIp: String): List<ServiceStatus> =
     withContext(Dispatchers.IO) {
@@ -264,16 +386,7 @@ private suspend fun fetchServicesOnly(activeIp: String): List<ServiceStatus> =
             "Uptime Kuma" to "http://$activeIp:3005",
             "AdGuard Home" to "http://$activeIp:80"
         )
-        checks.map { (name, url) ->
-            val start = System.currentTimeMillis()
-            val ok = try {
-                val (code, _) = httpGet(url, timeoutMs = 2500)
-                code in 200..399
-            } catch (_: Exception) {
-                false
-            }
-            ServiceStatus(name, url, ok, System.currentTimeMillis() - start)
-        }
+        checks.map { (name, url) -> pingSingleService(name, url) }
     }
 
 private fun appendHistory(current: List<Float>, next: Float): List<Float> {
@@ -281,10 +394,29 @@ private fun appendHistory(current: List<Float>, next: Float): List<Float> {
     return if (updated.size > MAX_HISTORY_POINTS) updated.takeLast(MAX_HISTORY_POINTS) else updated
 }
 
+private fun formatUptime(sec: Long): String {
+    if (sec <= 0L) return "-"
+    val days = sec / 86400
+    val hours = (sec % 86400) / 3600
+    val mins = (sec % 3600) / 60
+    return if (days > 0) "${days}d ${hours}h ${mins}m" else "${hours}h ${mins}m"
+}
+
+private fun formatNetRate(kbps: Double): String {
+    return if (kbps >= 1000.0) "${"%.2f".format(kbps / 1000.0)} Mbps"
+    else "${"%.0f".format(kbps)} kbps"
+}
+
+private fun formatDiskRate(kb: Double): String {
+    return if (kb >= 1024.0) "${"%.2f".format(kb / 1024.0)} MB/s"
+    else "${"%.0f".format(kb)} KB/s"
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SavarezMonitorApp() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("savarez_monitor", Context.MODE_PRIVATE) }
 
     var lanIp by remember { mutableStateOf(prefs.getString("lan_ip", "192.168.1.5") ?: "192.168.1.5") }
@@ -294,15 +426,18 @@ fun SavarezMonitorApp() {
 
     var metrics by remember { mutableStateOf(ServerMetrics()) }
     var services by remember { mutableStateOf<List<ServiceStatus>>(emptyList()) }
+    var containers by remember { mutableStateOf<List<ContainerStat>>(emptyList()) }
+
     var cpuHistory by remember { mutableStateOf<List<Float>>(emptyList()) }
     var ramHistory by remember { mutableStateOf<List<Float>>(emptyList()) }
     var tempHistory by remember { mutableStateOf<List<Float>>(emptyList()) }
     var fanHistory by remember { mutableStateOf<List<Float>>(emptyList()) }
+    var netDownHistory by remember { mutableStateOf<List<Float>>(emptyList()) }
 
     var isInitialLoading by remember { mutableStateOf(true) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
-    // Real-time metrics loop (silent updates every 1.5s, no jarring progress bar)
+    // Real-time metrics loop (silent updates every 1.5s)
     LaunchedEffect(lanIp, tailscaleIp, refreshTrigger) {
         if (metrics.activeHost.isEmpty()) isInitialLoading = true
         var activeIp = ""
@@ -335,6 +470,7 @@ fun SavarezMonitorApp() {
                 ramHistory = appendHistory(ramHistory, next.ramPercent.toFloat())
                 next.cpuTempC?.let { tempHistory = appendHistory(tempHistory, it.toFloat()) }
                 next.fanRpm?.let { fanHistory = appendHistory(fanHistory, it.toFloat()) }
+                netDownHistory = appendHistory(netDownHistory, next.netDownKbps.toFloat())
                 isInitialLoading = false
             } catch (_: Exception) {
                 activeIp = ""
@@ -343,7 +479,17 @@ fun SavarezMonitorApp() {
         }
     }
 
-    // Separate slower loop for external/service health checks so they never stall live charts
+    // Separate slower loop for Docker containers (every 5s)
+    LaunchedEffect(metrics.activeHost, refreshTrigger) {
+        val host = metrics.activeHost
+        if (host.isBlank()) return@LaunchedEffect
+        while (true) {
+            containers = fetchContainersOnly(host)
+            delay(5000)
+        }
+    }
+
+    // Separate slower loop for external/service health checks (every 15s)
     LaunchedEffect(metrics.activeHost, refreshTrigger) {
         val host = metrics.activeHost
         if (host.isBlank()) return@LaunchedEffect
@@ -390,6 +536,12 @@ fun SavarezMonitorApp() {
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
+                    icon = { Icon(Icons.Default.ViewInAr, contentDescription = null) },
+                    label = { Text("Containers") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
                     icon = { Icon(Icons.Default.Dns, contentDescription = null) },
                     label = { Text("Services") }
                 )
@@ -424,8 +576,8 @@ fun SavarezMonitorApp() {
                 }
             }
 
-            if (selectedTab == 0) {
-                LazyColumn(
+            when (selectedTab) {
+                0 -> LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(vertical = 12.dp)
                 ) {
@@ -484,15 +636,29 @@ fun SavarezMonitorApp() {
                         }
                     }
                     item {
+                        val maxNet = (netDownHistory.maxOrNull() ?: 1000f).coerceAtLeast(1000f)
+                        SparklineMetricCard(
+                            title = "Network (enp0s25)",
+                            valueText = "↓ ${formatNetRate(metrics.netDownKbps)}  ↑ ${formatNetRate(metrics.netUpKbps)}",
+                            icon = Icons.Default.SwapVert,
+                            history = netDownHistory,
+                            minVal = 0f,
+                            maxVal = maxNet,
+                            accentColor = Color(0xFF22D3EE)
+                        )
+                    }
+                    item {
                         DiskCard(
                             title = "OS Disk (/)",
-                            disk = metrics.diskRoot
+                            disk = metrics.diskRoot,
+                            io = metrics.ioRoot
                         )
                     }
                     item {
                         DiskCard(
                             title = "Backup Disk (/mnt/backup)",
-                            disk = metrics.diskBackup
+                            disk = metrics.diskBackup,
+                            io = metrics.ioBackup
                         )
                     }
                     item {
@@ -502,21 +668,80 @@ fun SavarezMonitorApp() {
                         ) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("Host: ${metrics.hostname}", fontWeight = FontWeight.SemiBold)
+                                Text("Uptime: ${formatUptime(metrics.uptimeSec)}", style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    "Load Avg: ${"%.2f".format(metrics.load1)} · ${"%.2f".format(metrics.load5)} · ${"%.2f".format(metrics.load15)}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
                                 Text("OS: ${metrics.osInfo}", style = MaterialTheme.typography.bodySmall)
                                 Text("Update terakhir: ${metrics.lastUpdated}", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
                 }
-            } else {
-                LazyColumn(
+
+                1 -> LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(vertical = 12.dp)
+                ) {
+                    if (containers.isEmpty()) {
+                        item {
+                            Card(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    "Memuat daftar container Docker dari Netdata...",
+                                    modifier = Modifier.padding(16.dp),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    } else {
+                        items(containers) { ct ->
+                            Card(
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(ct.name, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            "RAM: ${"%.0f".format(ct.memMb)} MB",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(
+                                        "${"%.1f".format(ct.cpuPercent)}%",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (ct.cpuPercent >= 50.0) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                2 -> LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(vertical = 12.dp)
                 ) {
                     items(services) { svc ->
                         Card(
                             shape = RoundedCornerShape(18.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val openUrl = if (svc.url.endsWith("/api/server/ping")) {
+                                        svc.url.removeSuffix("/api/server/ping")
+                                    } else svc.url
+                                    try {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(openUrl)))
+                                    } catch (_: Exception) {}
+                                }
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -524,7 +749,16 @@ fun SavarezMonitorApp() {
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(svc.name, fontWeight = FontWeight.SemiBold)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(svc.name, fontWeight = FontWeight.SemiBold)
+                                        Spacer(Modifier.width(4.dp))
+                                        Icon(
+                                            Icons.Default.OpenInBrowser,
+                                            contentDescription = "Buka",
+                                            modifier = Modifier.size(14.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     Text(
                                         "${svc.latencyMs} ms",
                                         style = MaterialTheme.typography.labelSmall,
@@ -532,6 +766,22 @@ fun SavarezMonitorApp() {
                                     )
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            scope.launch {
+                                                val updated = pingSingleService(svc.name, svc.url)
+                                                services = services.map { if (it.name == svc.name) updated else it }
+                                            }
+                                        },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Refresh,
+                                            contentDescription = "Ping ulang",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(4.dp))
                                     Icon(
                                         imageVector = if (svc.up) Icons.Default.CheckCircle else Icons.Default.CloudOff,
                                         contentDescription = null,
@@ -623,7 +873,7 @@ private fun SparklineMetricCard(
                 }
                 Text(
                     valueText,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = accentColor
                 )
@@ -680,7 +930,8 @@ private fun CompactSensorCard(
 @Composable
 private fun DiskCard(
     title: String,
-    disk: DiskInfo
+    disk: DiskInfo,
+    io: DiskIoInfo
 ) {
     val animatedProgress by animateFloatAsState(
         targetValue = if (disk.mounted) (disk.percent / 100.0).toFloat().coerceIn(0f, 1f) else 0f,
@@ -717,15 +968,25 @@ private fun DiskCard(
                 progress = { animatedProgress },
                 modifier = Modifier.fillMaxWidth().height(8.dp)
             )
-            Text(
-                text = if (disk.mounted) {
-                    "${"%.1f".format(disk.usedGb)} GB / ${"%.1f".format(disk.totalGb)} GB"
-                } else {
-                    "Disk tidak terpasang atau belum terbaca Netdata"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (disk.mounted) {
+                        "${"%.1f".format(disk.usedGb)} GB / ${"%.1f".format(disk.totalGb)} GB"
+                    } else {
+                        "Disk tidak terpasang"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "R: ${formatDiskRate(io.readKb)} · W: ${formatDiskRate(io.writeKb)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
