@@ -755,7 +755,7 @@ fun SavarezMonitorApp() {
                             }
                         }
                     } else {
-                        items(containers) { ct ->
+                        items(containers, key = { it.name }) { ct ->
                             Card(
                                 shape = RoundedCornerShape(18.dp),
                                 modifier = Modifier.fillMaxWidth()
@@ -789,7 +789,7 @@ fun SavarezMonitorApp() {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(vertical = 12.dp)
                 ) {
-                    items(services) { svc ->
+                    items(services, key = { it.name }) { svc ->
                         Card(
                             shape = RoundedCornerShape(18.dp),
                             modifier = Modifier
@@ -863,23 +863,10 @@ fun SavarezMonitorApp() {
                                     }
                                 }
                                 if (svc.heartbeats.isNotEmpty()) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().height(8.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        svc.heartbeats.forEach { st ->
-                                            val barColor = when (st) {
-                                                1 -> Color(0xFF10B981)
-                                                2 -> Color(0xFFF59E0B)
-                                                else -> Color(0xFFEF4444)
-                                            }
-                                            Surface(
-                                                color = barColor,
-                                                shape = RoundedCornerShape(3.dp),
-                                                modifier = Modifier.weight(1f).fillMaxHeight()
-                                            ) {}
-                                        }
-                                    }
+                                    HeartbeatBar(
+                                        heartbeats = svc.heartbeats,
+                                        modifier = Modifier.fillMaxWidth().height(8.dp)
+                                    )
                                 }
                             }
                         }
@@ -1084,6 +1071,35 @@ private fun DiskCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun HeartbeatBar(
+    heartbeats: List<Int>,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val count = heartbeats.size
+        if (count == 0) return@Canvas
+        val gap = 3.dp.toPx()
+        val totalGap = gap * (count - 1)
+        val barWidth = ((size.width - totalGap) / count).coerceAtLeast(1f)
+        val radius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx(), 3.dp.toPx())
+        heartbeats.forEachIndexed { index, st ->
+            val color = when (st) {
+                1 -> Color(0xFF10B981)
+                2 -> Color(0xFFF59E0B)
+                else -> Color(0xFFEF4444)
+            }
+            val left = index * (barWidth + gap)
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(left, 0f),
+                size = androidx.compose.ui.geometry.Size(barWidth, size.height),
+                cornerRadius = radius
+            )
         }
     }
 }
