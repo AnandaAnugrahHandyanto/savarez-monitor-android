@@ -376,8 +376,46 @@ private suspend fun pingSingleService(name: String, url: String): ServiceStatus 
         ServiceStatus(name, url, ok, System.currentTimeMillis() - start)
     }
 
+private const val KUMA_STATUS_SLUG = "savarez-kuma"
+
 private suspend fun fetchServicesOnly(activeIp: String): List<ServiceStatus> =
     withContext(Dispatchers.IO) {
+        val kumaBase = "http://$activeIp:3005"
+        try {
+            val (c1, b1) = httpGet("$kumaBase/api/status-page/$KUMA_STATUS_SLUG", timeoutMs = 2500)
+            val (c2, b2) = httpGet("$kumaBase/api/status-page/heartbeat/$KUMA_STATUS_SLUG", timeoutMs = 2500)
+            if (c1 == 200 && c2 == 200) {
+                val page = JSONObject(b1)
+                val hb = JSONObject(b2)
+                val groups = page.optJSONArray("publicGroupList")
+                val heartbeatList = hb.optJSONObject("heartbeatList")
+                val result = mutableListOf<ServiceStatus>()
+                if (groups != null) {
+                    for (g in 0 until groups.length()) {
+                        val monitors = groups.getJSONObject(g).optJSONArray("monitorList") ?: continue
+                        for (m in 0 until monitors.length()) {
+                            val mon = monitors.getJSONObject(m)
+                            val id = mon.optInt("id", -1).toString()
+                            val name = mon.optString("name", "Service $id")
+                            val url = mon.optString("url", "")
+                            val beats = heartbeatList?.optJSONArray(id)
+                            var up = false
+                            var pingMs = 0L
+                            if (beats != null && beats.length() > 0) {
+                                val last = beats.getJSONObject(beats.length() - 1)
+                                up = last.optInt("status", 0) == 1
+                                pingMs = last.optLong("ping", 0L)
+                            }
+                            result.add(ServiceStatus(name, url, up, pingMs))
+                        }
+                    }
+                }
+                if (result.isNotEmpty()) return@withContext result
+            }
+        } catch (_: Exception) {
+            // fallback to direct ping below
+        }
+
         val checks = listOf(
             "Immich" to "http://$activeIp:2283/api/server/ping",
             "Nextcloud" to "https://cloud.anandaanugrah.me/status.php",
