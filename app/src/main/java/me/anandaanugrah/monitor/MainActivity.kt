@@ -30,10 +30,13 @@ import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -41,7 +44,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -409,7 +414,7 @@ private suspend fun fetchServicesOnly(activeIp: String): List<ServiceStatus> =
                             var pingMs = 0L
                             val recentStatuses = mutableListOf<Int>()
                             if (beats != null && beats.length() > 0) {
-                                val startIdx = (beats.length() - 20).coerceAtLeast(0)
+                                val startIdx = (beats.length() - 12).coerceAtLeast(0)
                                 for (bi in startIdx until beats.length()) {
                                     recentStatuses.add(beats.getJSONObject(bi).optInt("status", 0))
                                 }
@@ -476,6 +481,7 @@ private fun formatDiskRate(kb: Double): String {
 @Composable
 fun SavarezMonitorApp() {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("savarez_monitor", Context.MODE_PRIVATE) }
 
@@ -495,6 +501,7 @@ fun SavarezMonitorApp() {
     var netDownHistory by remember { mutableStateOf<List<Float>>(emptyList()) }
 
     var isInitialLoading by remember { mutableStateOf(true) }
+    var isManualRefreshing by remember { mutableStateOf(false) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
 
     // Real-time metrics loop (silent updates every 1.5s)
@@ -574,12 +581,16 @@ fun SavarezMonitorApp() {
                 },
                 actions = {
                     IconButton(onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         isInitialLoading = true
                         refreshTrigger++
                     }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
-                    IconButton(onClick = { showSettings = true }) {
+                    IconButton(onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showSettings = true
+                    }) {
                         Icon(Icons.Default.Settings, contentDescription = "Settings")
                     }
                 }
@@ -589,19 +600,28 @@ fun SavarezMonitorApp() {
             NavigationBar {
                 NavigationBarItem(
                     selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
+                    onClick = {
+                        if (selectedTab != 0) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedTab = 0
+                    },
                     icon = { Icon(Icons.Default.Dashboard, contentDescription = null) },
                     label = { Text("Overview") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
+                    onClick = {
+                        if (selectedTab != 1) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedTab = 1
+                    },
                     icon = { Icon(Icons.Default.ViewInAr, contentDescription = null) },
                     label = { Text("Containers") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
+                    onClick = {
+                        if (selectedTab != 2) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedTab = 2
+                    },
                     icon = { Icon(Icons.Default.Dns, contentDescription = null) },
                     label = { Text("Services") }
                 )
@@ -636,32 +656,50 @@ fun SavarezMonitorApp() {
                 }
             }
 
+            PullToRefreshBox(
+                isRefreshing = isManualRefreshing,
+                onRefresh = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    isManualRefreshing = true
+                    refreshTrigger++
+                    scope.launch {
+                        delay(700)
+                        isManualRefreshing = false
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            ) {
             when (selectedTab) {
                 0 -> LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(vertical = 12.dp)
                 ) {
                     item {
-                        SparklineMetricCard(
-                            title = "CPU Usage",
-                            valueText = "${"%.1f".format(metrics.cpuPercent)}%",
-                            icon = Icons.Default.Memory,
-                            history = cpuHistory,
-                            minVal = 0f,
-                            maxVal = 100f,
-                            accentColor = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    item {
-                        SparklineMetricCard(
-                            title = "RAM Usage",
-                            valueText = "${"%.1f".format(metrics.ramPercent)}%",
-                            icon = Icons.Default.Memory,
-                            history = ramHistory,
-                            minVal = 0f,
-                            maxVal = 100f,
-                            accentColor = Color(0xFF38BDF8)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CompactSensorCard(
+                                modifier = Modifier.weight(1f),
+                                title = "CPU",
+                                valueText = "${"%.1f".format(metrics.cpuPercent)}%",
+                                icon = Icons.Default.Memory,
+                                history = cpuHistory,
+                                minVal = 0f,
+                                maxVal = 100f,
+                                accentColor = MaterialTheme.colorScheme.primary
+                            )
+                            CompactSensorCard(
+                                modifier = Modifier.weight(1f),
+                                title = "RAM",
+                                valueText = "${"%.1f".format(metrics.ramPercent)}%",
+                                icon = Icons.Default.Memory,
+                                history = ramHistory,
+                                minVal = 0f,
+                                maxVal = 100f,
+                                accentColor = Color(0xFF38BDF8)
+                            )
+                        }
                     }
                     item {
                         Row(
@@ -755,28 +793,79 @@ fun SavarezMonitorApp() {
                             }
                         }
                     } else {
+                        item {
+                            val totalCpu = containers.sumOf { it.cpuPercent }
+                            val totalMemMb = containers.sumOf { it.memMb }
+                            Card(
+                                shape = RoundedCornerShape(20.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text("${containers.size} Container Aktif", fontWeight = FontWeight.Bold)
+                                        Text(
+                                            "Docker via Netdata",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            "CPU ${"%.1f".format(totalCpu)}%",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            "RAM ${"%.0f".format(totalMemMb)} MB",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         items(containers, key = { it.name }) { ct ->
                             Card(
                                 shape = RoundedCornerShape(18.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(ct.name, fontWeight = FontWeight.SemiBold)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(ct.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant
+                                        ) {
+                                            Text(
+                                                "${"%.0f".format(ct.memMb)} MB",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
                                         Text(
-                                            "RAM: ${"%.0f".format(ct.memMb)} MB",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            "${"%.1f".format(ct.cpuPercent)}%",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (ct.cpuPercent >= 50.0) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
                                         )
                                     }
-                                    Text(
-                                        "${"%.1f".format(ct.cpuPercent)}%",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
+                                    LinearProgressIndicator(
+                                        progress = { (ct.cpuPercent / 100.0).toFloat().coerceIn(0f, 1f) },
+                                        modifier = Modifier.fillMaxWidth().height(5.dp),
                                         color = if (ct.cpuPercent >= 50.0) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
                                     )
                                 }
@@ -795,6 +884,7 @@ fun SavarezMonitorApp() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     val openUrl = if (svc.url.endsWith("/api/server/ping")) {
                                         svc.url.removeSuffix("/api/server/ping")
                                     } else svc.url
@@ -803,33 +893,26 @@ fun SavarezMonitorApp() {
                                     } catch (_: Exception) {}
                                 }
                         ) {
-                            Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(svc.name, fontWeight = FontWeight.SemiBold)
-                                            Spacer(Modifier.width(4.dp))
-                                            Icon(
-                                                Icons.Default.OpenInBrowser,
-                                                contentDescription = "Buka",
-                                                modifier = Modifier.size(14.dp),
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        val uptimeText = svc.uptime24hPercent?.let { " · ${"%.2f".format(it)}%" } ?: ""
-                                        Text(
-                                            "${svc.latencyMs} ms$uptimeText",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                        Text(svc.name, fontWeight = FontWeight.SemiBold)
+                                        Spacer(Modifier.width(4.dp))
+                                        Icon(
+                                            Icons.Default.OpenInBrowser,
+                                            contentDescription = "Buka",
+                                            modifier = Modifier.size(14.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         IconButton(
                                             onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 scope.launch {
                                                     val updated = pingSingleService(svc.name, svc.url)
                                                     services = services.map {
@@ -840,38 +923,53 @@ fun SavarezMonitorApp() {
                                                     }
                                                 }
                                             },
-                                            modifier = Modifier.size(32.dp)
+                                            modifier = Modifier.size(28.dp)
                                         ) {
                                             Icon(
                                                 Icons.Default.Refresh,
                                                 contentDescription = "Ping ulang",
-                                                modifier = Modifier.size(18.dp)
+                                                modifier = Modifier.size(16.dp)
                                             )
                                         }
                                         Spacer(Modifier.width(4.dp))
                                         Icon(
                                             imageVector = if (svc.up) Icons.Default.CheckCircle else Icons.Default.CloudOff,
                                             contentDescription = null,
-                                            tint = if (svc.up) Color(0xFF10B981) else MaterialTheme.colorScheme.error
+                                            tint = if (svc.up) Color(0xFF10B981) else MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
                                         )
-                                        Spacer(Modifier.width(6.dp))
+                                        Spacer(Modifier.width(4.dp))
                                         Text(
                                             if (svc.up) "UP" else "DOWN",
+                                            style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
                                             color = if (svc.up) Color(0xFF10B981) else MaterialTheme.colorScheme.error
                                         )
                                     }
                                 }
-                                if (svc.heartbeats.isNotEmpty()) {
-                                    HeartbeatBar(
-                                        heartbeats = svc.heartbeats,
-                                        modifier = Modifier.fillMaxWidth().height(8.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    val uptimeText = svc.uptime24hPercent?.let { " · ${"%.2f".format(it)}%" } ?: ""
+                                    Text(
+                                        "${svc.latencyMs} ms$uptimeText",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    if (svc.heartbeats.isNotEmpty()) {
+                                        HeartbeatBar(
+                                            heartbeats = svc.heartbeats,
+                                            modifier = Modifier.width(84.dp).height(6.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -900,6 +998,7 @@ fun SavarezMonitorApp() {
             },
             confirmButton = {
                 TextButton(onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     lanIp = tempLan.trim()
                     tailscaleIp = tempTs.trim()
                     prefs.edit()
