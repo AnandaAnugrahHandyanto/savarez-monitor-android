@@ -3,6 +3,8 @@
 ## v3.2.0 (2027-01-01)
 - **Markdown Renderer di Dialog Update:** Judul (`#`, `##`), teks **tebal**, `kode`, dan bullet list (`•`) sekarang tampil rapi di dialog changelog.
 - **Redesain Tab Containers Super Ringan:** Diganti ke list 1 baris ramping dengan indikator dot warna CPU & garis pemisah tipis untuk scrolling 120Hz yang jauh lebih mulus.
+- **Detail Container + Salin Nama:** Tap baris container untuk melihat detail beban CPU/RAM & salin nama ke clipboard.
+- **Indikator Warna Koneksi:** Header sekarang menampilkan **hijau** untuk `LAN`, **biru** untuk `Tailscale`, dan **merah** untuk `Offline`.
 
 ## v3.1.0 (2027-01-01)
 - **In-App Update Checker:** Cek versi terbaru & baca changelog langsung di dialog aplikasi, dengan tombol **Download APK** via Android `DownloadManager`.

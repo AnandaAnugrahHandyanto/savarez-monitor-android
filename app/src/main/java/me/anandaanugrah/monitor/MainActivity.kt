@@ -1,6 +1,8 @@
 package me.anandaanugrah.monitor
 
 import android.app.DownloadManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -533,6 +535,7 @@ fun SavarezMonitorApp() {
     var showSettings by remember { mutableStateOf(false) }
     var showAlertHistory by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
+    var selectedContainer by remember { mutableStateOf<ContainerStat?>(null) }
     var updateInfoText by remember { mutableStateOf("Memeriksa versi terbaru...") }
     var updateDownloadUrl by remember { mutableStateOf<String?>(null) }
     var alertLog by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -626,7 +629,11 @@ fun SavarezMonitorApp() {
                         Text(
                             text = if (metrics.connectionMode == "Offline") "Offline" else "${metrics.connectionMode} · ${metrics.activeHost} · LIVE",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (metrics.connectionMode == "Offline") MaterialTheme.colorScheme.error else Color(0xFF10B981)
+                            color = when (metrics.connectionMode) {
+                                "LAN" -> Color(0xFF10B981)
+                                "Tailscale" -> Color(0xFF38BDF8)
+                                else -> MaterialTheme.colorScheme.error
+                            }
                         )
                     }
                 },
@@ -1028,6 +1035,10 @@ fun SavarezMonitorApp() {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        selectedContainer = ct
+                                    }
                                     .padding(horizontal = 4.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -1204,6 +1215,37 @@ fun SavarezMonitorApp() {
         }
     }
 
+    selectedContainer?.let { ct ->
+        val loadLabel = when {
+            ct.cpuPercent >= 50.0 -> "Tinggi"
+            ct.cpuPercent >= 15.0 -> "Sedang"
+            else -> "Ringan"
+        }
+        AlertDialog(
+            onDismissRequest = { selectedContainer = null },
+            title = { Text(ct.name) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("CPU Usage: ${"%.1f".format(ct.cpuPercent)}% ($loadLabel)", style = MaterialTheme.typography.bodyMedium)
+                    Text("Memory: ${"%.0f".format(ct.memMb)} MB", style = MaterialTheme.typography.bodyMedium)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("container", ct.name))
+                    selectedContainer = null
+                }) {
+                    Text("Salin Nama")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { selectedContainer = null }) { Text("Tutup") }
+            }
+        )
+    }
+
     if (showUpdateDialog) {
         AlertDialog(
             onDismissRequest = { showUpdateDialog = false },
@@ -1316,7 +1358,7 @@ fun SavarezMonitorApp() {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Savarez Monitor v3.1.0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Savarez Monitor v3.2.0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             showUpdateDialog = true
