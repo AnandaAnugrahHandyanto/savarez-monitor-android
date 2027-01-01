@@ -521,8 +521,12 @@ fun SavarezMonitorApp() {
 
     var lanIp by remember { mutableStateOf(prefs.getString("lan_ip", "192.168.1.5") ?: "192.168.1.5") }
     var tailscaleIp by remember { mutableStateOf(prefs.getString("ts_ip", "100.120.215.46") ?: "100.120.215.46") }
+    var pollIntervalMs by remember { mutableLongStateOf(prefs.getLong("poll_interval_ms", 2500L)) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
+    var showAlertHistory by remember { mutableStateOf(false) }
+    var alertLog by remember { mutableStateOf<List<String>>(emptyList()) }
+    var lastAlertKey by remember { mutableStateOf("") }
     var containerQuery by remember { mutableStateOf("") }
     var sortByRam by remember { mutableStateOf(false) }
     var serviceFilter by remember { mutableIntStateOf(0) } // 0=All, 1=UP, 2=DOWN
@@ -579,7 +583,7 @@ fun SavarezMonitorApp() {
             } catch (_: Exception) {
                 activeIp = ""
             }
-            delay(2500)
+            delay(pollIntervalMs)
         }
     }
 
@@ -707,10 +711,24 @@ fun SavarezMonitorApp() {
                 }
             }
             if (warnings.isNotEmpty()) {
+                val alertKey = warnings.joinToString(" · ")
+                LaunchedEffect(alertKey) {
+                    if (alertKey != lastAlertKey) {
+                        lastAlertKey = alertKey
+                        val entry = "[${TIME_FORMAT.format(Date())}] $alertKey"
+                        alertLog = (listOf(entry) + alertLog).take(30)
+                    }
+                }
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFFF59E0B).copy(alpha = 0.18f)),
                     shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showAlertHistory = true
+                        }
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1173,9 +1191,36 @@ fun SavarezMonitorApp() {
         }
     }
 
+    if (showAlertHistory) {
+        AlertDialog(
+            onDismissRequest = { showAlertHistory = false },
+            title = { Text("Riwayat Alert") },
+            text = {
+                if (alertLog.isEmpty()) {
+                    Text("Belum ada alert tercatat.", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        alertLog.take(10).forEach { entry ->
+                            Text(entry, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAlertHistory = false }) { Text("Tutup") }
+            },
+            dismissButton = {
+                if (alertLog.isNotEmpty()) {
+                    TextButton(onClick = { alertLog = emptyList() }) { Text("Hapus") }
+                }
+            }
+        )
+    }
+
     if (showSettings) {
         var tempLan by remember { mutableStateOf(lanIp) }
         var tempTs by remember { mutableStateOf(tailscaleIp) }
+        var tempInterval by remember { mutableLongStateOf(pollIntervalMs) }
         AlertDialog(
             onDismissRequest = { showSettings = false },
             title = { Text("Pengaturan Server") },
@@ -1193,6 +1238,36 @@ fun SavarezMonitorApp() {
                         label = { Text("IP Tailscale") },
                         singleLine = true
                     )
+                    Text("Interval Refresh", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(1500L to "1.5s", 2500L to "2.5s", 5000L to "5s", 10000L to "10s").forEach { (ms, label) ->
+                            FilterChip(
+                                selected = tempInterval == ms,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    tempInterval = ms
+                                },
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Savarez Monitor v3.0.0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            try {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/AnandaAnugrahHandyanto/savarez-monitor-android/releases"))
+                                )
+                            } catch (_: Exception) {}
+                        }) {
+                            Text("Cek Update APK", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -1200,9 +1275,11 @@ fun SavarezMonitorApp() {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     lanIp = tempLan.trim()
                     tailscaleIp = tempTs.trim()
+                    pollIntervalMs = tempInterval
                     prefs.edit()
                         .putString("lan_ip", lanIp)
                         .putString("ts_ip", tailscaleIp)
+                        .putLong("poll_interval_ms", pollIntervalMs)
                         .apply()
                     showSettings = false
                     isInitialLoading = true
