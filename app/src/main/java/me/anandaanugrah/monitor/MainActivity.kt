@@ -427,7 +427,7 @@ private suspend fun fetchServicesOnly(activeIp: String): List<ServiceStatus> =
                             var pingMs = 0L
                             val recentStatuses = mutableListOf<Int>()
                             if (beats != null && beats.length() > 0) {
-                                val startIdx = (beats.length() - 12).coerceAtLeast(0)
+                                val startIdx = (beats.length() - 8).coerceAtLeast(0)
                                 for (bi in startIdx until beats.length()) {
                                     recentStatuses.add(beats.getJSONObject(bi).optInt("status", 0))
                                 }
@@ -873,44 +873,48 @@ fun SavarezMonitorApp() {
                                 }
                             }
                         }
-                        items(containers, key = { it.name }) { ct ->
-                            Card(
-                                shape = RoundedCornerShape(18.dp),
-                                modifier = Modifier.fillMaxWidth()
+                        val containerRows = containers.chunked(2)
+                        items(containerRows, key = { row -> row.joinToString(",") { it.name } }) { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                row.forEach { ct ->
+                                    Card(
+                                        shape = RoundedCornerShape(18.dp),
+                                        modifier = Modifier.weight(1f)
                                     ) {
-                                        Text(ct.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             Text(
-                                                "${"%.0f".format(ct.memMb)} MB",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                ct.name,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1
                                             )
+                                            Text(
+                                                "${"%.1f".format(ct.cpuPercent)}%",
+                                                style = MaterialTheme.typography.titleLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (ct.cpuPercent >= 50.0) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = MaterialTheme.colorScheme.surfaceVariant
+                                            ) {
+                                                Text(
+                                                    "${"%.0f".format(ct.memMb)} MB",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
                                         }
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            "${"%.1f".format(ct.cpuPercent)}%",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (ct.cpuPercent >= 50.0) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
-                                        )
                                     }
-                                    LinearProgressIndicator(
-                                        progress = { (ct.cpuPercent / 100.0).toFloat().coerceIn(0f, 1f) },
-                                        modifier = Modifier.fillMaxWidth().height(5.dp),
-                                        color = if (ct.cpuPercent >= 50.0) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
-                                    )
+                                }
+                                if (row.size == 1) {
+                                    Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
@@ -921,93 +925,94 @@ fun SavarezMonitorApp() {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(vertical = 12.dp)
                 ) {
-                    items(services, key = { it.name }) { svc ->
-                        Card(
-                            shape = RoundedCornerShape(18.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    val openUrl = if (svc.url.endsWith("/api/server/ping")) {
-                                        svc.url.removeSuffix("/api/server/ping")
-                                    } else svc.url
-                                    try {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(openUrl)))
-                                    } catch (_: Exception) {}
-                                }
+                    val serviceRows = services.chunked(2)
+                    items(serviceRows, key = { row -> row.joinToString(",") { it.name } }) { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                            row.forEach { svc ->
+                                Card(
+                                    shape = RoundedCornerShape(18.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            val openUrl = if (svc.url.endsWith("/api/server/ping")) {
+                                                svc.url.removeSuffix("/api/server/ping")
+                                            } else svc.url
+                                            try {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(openUrl)))
+                                            } catch (_: Exception) {}
+                                        }
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                        Text(svc.name, fontWeight = FontWeight.SemiBold)
-                                        Spacer(Modifier.width(4.dp))
-                                        Icon(
-                                            Icons.Default.OpenInBrowser,
-                                            contentDescription = "Buka",
-                                            modifier = Modifier.size(14.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(
-                                            onClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                scope.launch {
-                                                    val updated = pingSingleService(svc.name, svc.url)
-                                                    services = services.map {
-                                                        if (it.name == svc.name) updated.copy(
-                                                            uptime24hPercent = it.uptime24hPercent,
-                                                            heartbeats = it.heartbeats
-                                                        ) else it
-                                                    }
-                                                }
-                                            },
-                                            modifier = Modifier.size(28.dp)
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Icon(
-                                                Icons.Default.Refresh,
-                                                contentDescription = "Ping ulang",
-                                                modifier = Modifier.size(16.dp)
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = if (svc.up) Color(0xFF10B981).copy(alpha = 0.16f) else MaterialTheme.colorScheme.errorContainer
+                                            ) {
+                                                Text(
+                                                    if (svc.up) "UP" else "DOWN",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (svc.up) Color(0xFF10B981) else MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    scope.launch {
+                                                        val updated = pingSingleService(svc.name, svc.url)
+                                                        services = services.map {
+                                                            if (it.name == svc.name) updated.copy(
+                                                                uptime24hPercent = it.uptime24hPercent,
+                                                                heartbeats = it.heartbeats
+                                                            ) else it
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.size(24.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Refresh,
+                                                    contentDescription = "Ping ulang",
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            svc.name,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                        val uptimeText = svc.uptime24hPercent?.let { " · ${"%.1f".format(it)}%" } ?: ""
+                                        Text(
+                                            "${svc.latencyMs} ms$uptimeText",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                        if (svc.heartbeats.isNotEmpty()) {
+                                            HeartbeatBar(
+                                                heartbeats = svc.heartbeats,
+                                                modifier = Modifier.fillMaxWidth().height(5.dp)
                                             )
                                         }
-                                        Spacer(Modifier.width(4.dp))
-                                        Icon(
-                                            imageVector = if (svc.up) Icons.Default.CheckCircle else Icons.Default.CloudOff,
-                                            contentDescription = null,
-                                            tint = if (svc.up) Color(0xFF10B981) else MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            if (svc.up) "UP" else "DOWN",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (svc.up) Color(0xFF10B981) else MaterialTheme.colorScheme.error
-                                        )
                                     }
                                 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    val uptimeText = svc.uptime24hPercent?.let { " · ${"%.2f".format(it)}%" } ?: ""
-                                    Text(
-                                        "${svc.latencyMs} ms$uptimeText",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    if (svc.heartbeats.isNotEmpty()) {
-                                        HeartbeatBar(
-                                            heartbeats = svc.heartbeats,
-                                            modifier = Modifier.width(84.dp).height(6.dp)
-                                        )
-                                    }
-                                }
+                            }
+                            if (row.size == 1) {
+                                Spacer(Modifier.weight(1f))
                             }
                         }
                     }
