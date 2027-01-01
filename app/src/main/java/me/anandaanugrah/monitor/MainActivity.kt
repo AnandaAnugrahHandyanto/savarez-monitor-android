@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.*
@@ -778,7 +779,31 @@ fun SavarezMonitorApp() {
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Host: ${metrics.hostname}", fontWeight = FontWeight.SemiBold)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Host: ${metrics.hostname}", fontWeight = FontWeight.SemiBold)
+                                    if (metrics.activeHost.isNotBlank()) {
+                                        FilledTonalButton(
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                try {
+                                                    context.startActivity(
+                                                        Intent(Intent.ACTION_VIEW, Uri.parse("ssh://savarez@${metrics.activeHost}"))
+                                                    )
+                                                } catch (_: Exception) {}
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                            modifier = Modifier.height(32.dp)
+                                        ) {
+                                            Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("SSH", style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                }
                                 Text("Uptime: ${formatUptime(metrics.uptimeSec)}", style = MaterialTheme.typography.bodySmall)
                                 Text(
                                     "Load Avg: ${"%.2f".format(metrics.load1)} · ${"%.2f".format(metrics.load5)} · ${"%.2f".format(metrics.load15)}",
