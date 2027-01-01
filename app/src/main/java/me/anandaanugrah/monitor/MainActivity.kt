@@ -87,6 +87,8 @@ data class ServerMetrics(
     val hostname: String = "savarez-server",
     val cpuPercent: Double = 0.0,
     val ramPercent: Double = 0.0,
+    val ramAvailGb: Double = 0.0,
+    val ramTotalGb: Double = 0.0,
     val cpuTempC: Double? = null,
     val fanRpm: Int? = null,
     val netDownKbps: Double = 0.0,
@@ -228,6 +230,8 @@ private suspend fun resolveHost(lanIp: String, tailscaleIp: String): Triple<Stri
         null
     }
 
+private val TIME_FORMAT = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+
 private suspend fun fetchMetricsOnly(
     activeIp: String,
     mode: String,
@@ -256,6 +260,8 @@ private suspend fun fetchMetricsOnly(
     } catch (_: Exception) {}
 
     var ramPct = prev.ramPercent
+    var ramAvailGb = prev.ramAvailGb
+    var ramTotalGb = prev.ramTotalGb
     try {
         val (c, b) = httpGet("$base/api/v1/data?chart=system.ram&after=-5&points=1&format=json")
         if (c == 200) {
@@ -278,7 +284,11 @@ private suspend fun fetchMetricsOnly(
                     }
                 }
                 val total = free + used + cached + buffers
-                if (total > 0) ramPct = (used / total * 100.0).coerceIn(0.0, 100.0)
+                if (total > 0) {
+                    ramPct = (used / total * 100.0).coerceIn(0.0, 100.0)
+                    ramAvailGb = (free + cached + buffers) / 1024.0
+                    ramTotalGb = total / 1024.0
+                }
             }
         }
     } catch (_: Exception) {}
@@ -309,7 +319,7 @@ private suspend fun fetchMetricsOnly(
         }
     } catch (_: Exception) {}
 
-    val timeText = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+    val timeText = TIME_FORMAT.format(Date())
 
     ServerMetrics(
         activeHost = activeIp,
@@ -317,6 +327,8 @@ private suspend fun fetchMetricsOnly(
         hostname = hostname,
         cpuPercent = cpuPct,
         ramPercent = ramPct,
+        ramAvailGb = ramAvailGb,
+        ramTotalGb = ramTotalGb,
         cpuTempC = cpuTemp,
         fanRpm = fanRpm,
         netDownKbps = netDown,
@@ -542,7 +554,7 @@ fun SavarezMonitorApp() {
             } catch (_: Exception) {
                 activeIp = ""
             }
-            delay(1500)
+            delay(2500)
         }
     }
 
@@ -693,6 +705,7 @@ fun SavarezMonitorApp() {
                                 modifier = Modifier.weight(1f),
                                 title = "RAM",
                                 valueText = "${"%.1f".format(metrics.ramPercent)}%",
+                                subtitleText = if (metrics.ramTotalGb > 0) "${"%.1f".format(metrics.ramAvailGb)} GB free" else null,
                                 icon = Icons.Default.Memory,
                                 history = ramHistory,
                                 minVal = 0f,
@@ -1081,7 +1094,8 @@ private fun CompactSensorCard(
     history: List<Float>,
     minVal: Float,
     maxVal: Float,
-    accentColor: Color
+    accentColor: Color,
+    subtitleText: String? = null
 ) {
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -1099,6 +1113,13 @@ private fun CompactSensorCard(
                 fontWeight = FontWeight.Bold,
                 color = accentColor
             )
+            if (subtitleText != null) {
+                Text(
+                    subtitleText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             SparklineChart(
                 values = history,
                 minVal = minVal,
