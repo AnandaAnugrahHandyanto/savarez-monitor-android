@@ -925,10 +925,17 @@ fun SavarezMonitorApp() {
                     }
                 }
 
-                1 -> LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(vertical = 12.dp)
-                ) {
+                1 -> {
+                    val containerRows = remember(containers, containerQuery, sortByRam) {
+                        containers
+                            .filter { it.name.contains(containerQuery.trim(), ignoreCase = true) }
+                            .let { list -> if (sortByRam) list.sortedByDescending { it.memMb } else list.sortedByDescending { it.cpuPercent } }
+                            .chunked(2)
+                    }
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(vertical = 12.dp)
+                    ) {
                     if (containers.isEmpty()) {
                         item {
                             Card(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1008,12 +1015,6 @@ fun SavarezMonitorApp() {
                                 )
                             }
                         }
-                        val containerRows = remember(containers, containerQuery, sortByRam) {
-                            containers
-                                .filter { it.name.contains(containerQuery.trim(), ignoreCase = true) }
-                                .let { list -> if (sortByRam) list.sortedByDescending { it.memMb } else list.sortedByDescending { it.cpuPercent } }
-                                .chunked(2)
-                        }
                         items(containerRows, key = { row -> row.joinToString(",") { it.name } }) { row ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1059,6 +1060,7 @@ fun SavarezMonitorApp() {
                             }
                         }
                     }
+                }
                 }
 
                 2 -> LazyColumn(
