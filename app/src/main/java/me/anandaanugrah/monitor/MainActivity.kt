@@ -213,7 +213,7 @@ private fun fetchDiskInfo(baseUrl: String, chart: String): DiskInfo {
     }
 }
 
-private suspend fun resolveHost(lanIp: String, tailscaleIp: String): Triple<String, String, JSONObject>? =
+internal suspend fun resolveHost(lanIp: String, tailscaleIp: String): Triple<String, String, JSONObject>? =
     withContext(Dispatchers.IO) {
         val candidates = listOf(lanIp to "LAN", tailscaleIp to "Tailscale")
         for ((ip, label) in candidates) {
@@ -233,7 +233,7 @@ private suspend fun resolveHost(lanIp: String, tailscaleIp: String): Triple<Stri
 
 private val TIME_FORMAT = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
-private suspend fun fetchMetricsOnly(
+internal suspend fun fetchMetricsOnly(
     activeIp: String,
     mode: String,
     hostname: String,
@@ -502,6 +502,8 @@ fun SavarezMonitorApp() {
     var tailscaleIp by remember { mutableStateOf(prefs.getString("ts_ip", "100.120.215.46") ?: "100.120.215.46") }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
+    var containerQuery by remember { mutableStateOf("") }
+    var sortByRam by remember { mutableStateOf(false) }
 
     var metrics by remember { mutableStateOf(ServerMetrics()) }
     var services by remember { mutableStateOf<List<ServiceStatus>>(emptyList()) }
@@ -873,7 +875,41 @@ fun SavarezMonitorApp() {
                                 }
                             }
                         }
-                        val containerRows = containers.chunked(2)
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = containerQuery,
+                                    onValueChange = { containerQuery = it },
+                                    placeholder = { Text("Cari container...", style = MaterialTheme.typography.labelMedium) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FilterChip(
+                                    selected = !sortByRam,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        sortByRam = false
+                                    },
+                                    label = { Text("CPU") }
+                                )
+                                FilterChip(
+                                    selected = sortByRam,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        sortByRam = true
+                                    },
+                                    label = { Text("RAM") }
+                                )
+                            }
+                        }
+                        val filteredContainers = containers
+                            .filter { it.name.contains(containerQuery.trim(), ignoreCase = true) }
+                            .let { list -> if (sortByRam) list.sortedByDescending { it.memMb } else list.sortedByDescending { it.cpuPercent } }
+                        val containerRows = filteredContainers.chunked(2)
                         items(containerRows, key = { row -> row.joinToString(",") { it.name } }) { row ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1136,7 +1172,7 @@ private fun CompactSensorCard(
         shape = RoundedCornerShape(20.dp),
         modifier = modifier
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
