@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Air
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Dashboard
@@ -88,7 +90,13 @@ data class DiskInfo(
     val mounted: Boolean = false,
     val percent: Double = 0.0,
     val usedGb: Double = 0.0,
-    val totalGb: Double = 0.0
+    val totalGb: Double = 0.0,
+    val tempC: Double? = null
+)
+
+data class BatteryInfo(
+    val capacityPercent: Int? = null,
+    val powerWatts: Double? = null
 )
 
 data class DiskIoInfo(
@@ -123,6 +131,7 @@ data class ServerMetrics(
     val diskBackup: DiskInfo = DiskInfo(),
     val ioRoot: DiskIoInfo = DiskIoInfo(),
     val ioBackup: DiskIoInfo = DiskIoInfo(),
+    val battery: BatteryInfo = BatteryInfo(),
     val load1: Double = 0.0,
     val load5: Double = 0.0,
     val load15: Double = 0.0,
@@ -326,8 +335,12 @@ internal suspend fun fetchMetricsOnly(
     val (netDown, netUp) = fetchPairValues(base, "net.enp0s25")
     val (sdaRead, sdaWrite) = fetchPairValues(base, "disk.sda")
     val (sdbRead, sdbWrite) = fetchPairValues(base, "disk.sdb")
-    val diskRoot = fetchDiskInfo(base, "disk_space./")
-    val diskBackup = fetchDiskInfo(base, "disk_space./mnt/backup")
+    val sdaTemp = fetchSingleValue(base, "smartctl.device_sda_type_sat_temperature")
+    val sdbTemp = fetchSingleValue(base, "smartctl.device_sdb_type_sat_temperature")
+    val diskRoot = fetchDiskInfo(base, "disk_space./").copy(tempC = sdaTemp)
+    val diskBackup = fetchDiskInfo(base, "disk_space./mnt/backup").copy(tempC = sdbTemp)
+    val batCap = fetchSingleValue(base, "powersupply_capacity.BAT1")?.toInt()
+    val batPower = fetchSingleValue(base, "powersupply_power.BAT1")
     val uptimeSec = fetchSingleValue(base, "system.uptime")?.toLong() ?: 0L
 
     var l1 = 0.0
@@ -376,6 +389,7 @@ internal suspend fun fetchMetricsOnly(
         diskBackup = diskBackup,
         ioRoot = DiskIoInfo(sdaRead, sdaWrite),
         ioBackup = DiskIoInfo(sdbRead, sdbWrite),
+        battery = BatteryInfo(capacityPercent = batCap, powerWatts = batPower),
         load1 = l1,
         load5 = l5,
         load15 = l15,
@@ -746,6 +760,12 @@ fun SavarezMonitorApp() {
                     if (metrics.diskBackup.mounted && metrics.diskBackup.percent > 85.0) {
                         add("Backup Disk hampir penuh (${"%.1f".format(metrics.diskBackup.percent)}%)")
                     }
+                    metrics.diskRoot.tempC?.let { if (it > 55.0) add("Suhu OS SSD tinggi (${"%.0f".format(it)}°C)") }
+                    metrics.diskBackup.tempC?.let { if (it > 55.0) add("Suhu Backup SSD tinggi (${"%.0f".format(it)}°C)") }
+                    metrics.battery.capacityPercent?.let { cap ->
+                        val pwr = metrics.battery.powerWatts ?: 0.0
+                        if (cap < 25 && pwr > 0.5) add("Baterai server rendah ($cap%)")
+                    }
                     val downCount = services.count { !it.up }
                     if (downCount > 0) add("$downCount service sedang DOWN")
                 }
@@ -871,6 +891,57 @@ fun SavarezMonitorApp() {
                             maxVal = maxNet,
                             accentColor = Color(0xFF22D3EE)
                         )
+                    }
+                    metrics.battery.capacityPercent?.let { batPct ->
+                        item {
+                            val pwr = metrics.battery.powerWatts ?: 0.0
+                            val statusText = when {
+                                batPct >= 99 && pwr < 0.5 -> "Full · AC"
+                                pwr < 0.5 -> "AC Connected"
+                                else -> "Discharging · ${"%.1f".format(pwr)} W"
+                            }
+                            val batColor = when {
+                                batPct < 25 -> Color(0xFFEF4444)
+                                batPct < 50 -> Color(0xFFF59E0B)
+                                else -> Color(0xFF10B981)
+                            }
+                            Card(
+                                shape = RoundedCornerShape(20.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                if (pwr < 0.5) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
+                                                contentDescription = null,
+                                                tint = batColor
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Column {
+                                                Text("Baterai Server (BAT1)", fontWeight = FontWeight.SemiBold)
+                                                Text(statusText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                        Text(
+                                            "$batPct%",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = batColor
+                                        )
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { (batPct / 100f).coerceIn(0f, 1f) },
+                                        color = batColor,
+                                        modifier = Modifier.fillMaxWidth().height(6.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                     metrics.adguardStats?.let { ag ->
                         item {
@@ -1397,7 +1468,7 @@ fun SavarezMonitorApp() {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Savarez Monitor v3.4.0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Savarez Monitor v3.5.0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             showUpdateDialog = true
@@ -1587,12 +1658,33 @@ private fun DiskCard(
                     Spacer(Modifier.width(8.dp))
                     Text(title, fontWeight = FontWeight.SemiBold)
                 }
-                Text(
-                    if (disk.mounted) "${"%.1f".format(disk.percent)}%" else "Unmounted",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (disk.mounted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    disk.tempC?.let { t ->
+                        val tempColor = when {
+                            t > 55.0 -> Color(0xFFEF4444)
+                            t >= 45.0 -> Color(0xFFF59E0B)
+                            else -> Color(0xFF10B981)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = tempColor.copy(alpha = 0.16f)
+                        ) {
+                            Text(
+                                "${"%.0f".format(t)}°C",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = tempColor,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        if (disk.mounted) "${"%.1f".format(disk.percent)}%" else "Unmounted",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (disk.mounted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                    )
+                }
             }
             WavyProgressBar(
                 progress = animatedProgress,

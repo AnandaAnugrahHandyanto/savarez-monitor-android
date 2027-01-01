@@ -1,5 +1,10 @@
 # Changelog — Savarez Monitor
 
+## v3.5.0 (2027-01-01)
+- **Baterai Server ThinkPad (`BAT1`):** Kartu baru di Overview menampilkan persentase %, bar level baterai, status daya (`AC Connected` / `Discharging W`), dan indikator warna.
+- **Suhu SSD (`smartctl`):** Badge suhu berwarna (hijau `<45°C`, kuning `45–55°C`, merah `>55°C`) di pojok kanan kartu `OS Disk (/)` & `Backup Disk (/mnt/backup)`.
+- **Alert Otomatis Baru:** Peringatan muncul di banner atas jika baterai `< 25%` saat discharging atau suhu SSD `> 55°C`.
+
 ## v3.4.0 (2027-01-01)
 - **Smart Wave Disk Bar:** Gelombang progres di kartu `OS Disk` & `Backup Disk` mengalir saat SSD aktif (`read/write > 1 KB/s`) dan diam halus saat idle agar makin hemat baterai.
 - **Indikator Aktivitas Read/Write SSD:** Dot indikator & warna teks `R/W` otomatis menyala **hijau** saat membaca (*read*) dan **kuning** saat menulis (*write*) ke SSD.
