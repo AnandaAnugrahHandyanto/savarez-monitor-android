@@ -1,5 +1,9 @@
 # Changelog — Savarez Monitor
 
+## v3.2.0 (2027-01-01)
+- **Markdown Renderer di Dialog Update:** Judul (`#`, `##`), teks **tebal**, `kode`, dan bullet list (`•`) sekarang tampil rapi di dialog changelog.
+- **Redesain Tab Containers Super Ringan:** Diganti ke list 1 baris ramping dengan indikator dot warna CPU & garis pemisah tipis untuk scrolling 120Hz yang jauh lebih mulus.
+
 ## v3.1.0 (2027-01-01)
 - **In-App Update Checker:** Cek versi terbaru & baca changelog langsung di dialog aplikasi, dengan tombol **Download APK** via Android `DownloadManager`.
 - **Fix Scroll Containers:** Memoize hasil filter, sort, dan grid `chunked(2)` di tab Containers agar scrolling 120Hz tetap mulus.

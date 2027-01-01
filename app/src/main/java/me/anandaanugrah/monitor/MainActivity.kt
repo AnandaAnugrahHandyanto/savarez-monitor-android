@@ -52,7 +52,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -926,15 +931,14 @@ fun SavarezMonitorApp() {
                 }
 
                 1 -> {
-                    val containerRows = remember(containers, containerQuery, sortByRam) {
+                    val containerList = remember(containers, containerQuery, sortByRam) {
                         containers
                             .filter { it.name.contains(containerQuery.trim(), ignoreCase = true) }
                             .let { list -> if (sortByRam) list.sortedByDescending { it.memMb } else list.sortedByDescending { it.cpuPercent } }
-                            .chunked(2)
                     }
                     LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(vertical = 12.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(vertical = 10.dp)
                     ) {
                     if (containers.isEmpty()) {
                         item {
@@ -1015,49 +1019,49 @@ fun SavarezMonitorApp() {
                                 )
                             }
                         }
-                        items(containerRows, key = { row -> row.joinToString(",") { it.name } }) { row ->
+                        items(containerList, key = { it.name }) { ct ->
+                            val cpuColor = when {
+                                ct.cpuPercent >= 50.0 -> Color(0xFFF59E0B)
+                                ct.cpuPercent >= 15.0 -> MaterialTheme.colorScheme.primary
+                                else -> Color(0xFF10B981)
+                            }
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                row.forEach { ct ->
-                                    Card(
-                                        shape = RoundedCornerShape(18.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text(
-                                                ct.name,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1
-                                            )
-                                            Text(
-                                                "${"%.1f".format(ct.cpuPercent)}%",
-                                                style = MaterialTheme.typography.titleLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (ct.cpuPercent >= 50.0) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
-                                            )
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = MaterialTheme.colorScheme.surfaceVariant
-                                            ) {
-                                                Text(
-                                                    "${"%.0f".format(ct.memMb)} MB",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                                )
-                                            }
-                                        }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Canvas(modifier = Modifier.size(8.dp)) {
+                                        drawCircle(color = cpuColor)
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            ct.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            "RAM ${"%.0f".format(ct.memMb)} MB",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
-                                if (row.size == 1) {
-                                    Spacer(Modifier.weight(1f))
-                                }
+                                Text(
+                                    "${"%.1f".format(ct.cpuPercent)}%",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = cpuColor
+                                )
                             }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                         }
                     }
                 }
@@ -1205,7 +1209,10 @@ fun SavarezMonitorApp() {
             onDismissRequest = { showUpdateDialog = false },
             title = { Text("Update Savarez Monitor") },
             text = {
-                Text(updateInfoText, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    renderSimpleMarkdown(updateInfoText),
+                    style = MaterialTheme.typography.bodySmall
+                )
             },
             confirmButton = {
                 val dl = updateDownloadUrl
@@ -1558,6 +1565,69 @@ private fun HeartbeatBar(
                 size = androidx.compose.ui.geometry.Size(barWidth, size.height),
                 cornerRadius = radius
             )
+        }
+    }
+}
+
+private fun renderSimpleMarkdown(raw: String): AnnotatedString {
+    return buildAnnotatedString {
+        val lines = raw.split("\n")
+        lines.forEachIndexed { idx, line ->
+            val trimmed = line.trim()
+            when {
+                trimmed.startsWith("## ") -> {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color(0xFF10B981))) {
+                        append(trimmed.removePrefix("## "))
+                    }
+                }
+                trimmed.startsWith("# ") -> {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                        append(trimmed.removePrefix("# "))
+                    }
+                }
+                trimmed.startsWith("- ") -> {
+                    append("• ")
+                    appendInlineMarkdown(trimmed.removePrefix("- "))
+                }
+                else -> appendInlineMarkdown(trimmed)
+            }
+            if (idx < lines.lastIndex) append("\n")
+        }
+    }
+}
+
+private fun AnnotatedString.Builder.appendInlineMarkdown(text: String) {
+    var i = 0
+    while (i < text.length) {
+        when {
+            text.startsWith("**", i) -> {
+                val end = text.indexOf("**", i + 2)
+                if (end != -1) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                        append(text.substring(i + 2, end))
+                    }
+                    i = end + 2
+                } else {
+                    append("**")
+                    i += 2
+                }
+            }
+            text[i] == '`' -> {
+                val end = text.indexOf('`', i + 1)
+                if (end != -1) {
+                    withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = Color(0xFF93C5FD))) {
+                        append(text.substring(i + 1, end))
+                    }
+                    i = end + 1
+                } else {
+                    append('`')
+                    i += 1
+                }
+            }
+            else -> {
+                append(text[i])
+                i += 1
+            }
         }
     }
 }
