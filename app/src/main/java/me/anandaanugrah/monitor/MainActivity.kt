@@ -1243,9 +1243,11 @@ fun SavarezMonitorApp() {
                                             val openUrl = if (svc.url.endsWith("/api/server/ping")) {
                                                 svc.url.removeSuffix("/api/server/ping")
                                             } else svc.url
-                                            try {
-                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(openUrl)))
-                                            } catch (_: Exception) {}
+                                            if (openUrl.startsWith("http://") || openUrl.startsWith("https://")) {
+                                                try {
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(openUrl)))
+                                                } catch (_: Exception) {}
+                                            }
                                         }
                                 ) {
                                     Column(
