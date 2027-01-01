@@ -790,9 +790,14 @@ fun SavarezMonitorApp() {
                                             onClick = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 try {
-                                                    context.startActivity(
-                                                        Intent(Intent.ACTION_VIEW, Uri.parse("ssh://savarez@${metrics.activeHost}"))
-                                                    )
+                                                    val launchIntent = context.packageManager.getLaunchIntentForPackage("com.server.auditor.ssh.client")
+                                                    if (launchIntent != null) {
+                                                        context.startActivity(launchIntent)
+                                                    } else {
+                                                        context.startActivity(
+                                                            Intent(Intent.ACTION_VIEW, Uri.parse("ssh://savarez@${metrics.activeHost}"))
+                                                        )
+                                                    }
                                                 } catch (_: Exception) {}
                                             },
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
