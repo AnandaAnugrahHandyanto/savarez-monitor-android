@@ -24,12 +24,14 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.ViewInAr
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -82,6 +84,11 @@ data class ContainerStat(
     val memMb: Double
 )
 
+data class AdGuardStats(
+    val dnsQueries: Long = 0L,
+    val blockedFiltering: Long = 0L
+)
+
 data class ServerMetrics(
     val activeHost: String = "",
     val connectionMode: String = "Offline",
@@ -104,6 +111,7 @@ data class ServerMetrics(
     val uptimeSec: Long = 0L,
     val osInfo: String = "-",
     val lastUpdated: String = "-",
+    val adguardStats: AdGuardStats? = null,
     val error: String? = null
 )
 
@@ -320,6 +328,18 @@ internal suspend fun fetchMetricsOnly(
         }
     } catch (_: Exception) {}
 
+    var adguardStats: AdGuardStats? = prev.adguardStats
+    try {
+        val (c, b) = httpGet("http://$activeIp:80/control/stats", timeoutMs = 1500)
+        if (c == 200) {
+            val obj = JSONObject(b)
+            adguardStats = AdGuardStats(
+                dnsQueries = obj.optLong("num_dns_queries", 0L),
+                blockedFiltering = obj.optLong("num_blocked_filtering", 0L)
+            )
+        }
+    } catch (_: Exception) {}
+
     val timeText = TIME_FORMAT.format(Date())
 
     ServerMetrics(
@@ -343,7 +363,8 @@ internal suspend fun fetchMetricsOnly(
         load15 = l15,
         uptimeSec = uptimeSec,
         osInfo = osName,
-        lastUpdated = timeText
+        lastUpdated = timeText,
+        adguardStats = adguardStats
     )
 }
 
@@ -504,6 +525,7 @@ fun SavarezMonitorApp() {
     var showSettings by remember { mutableStateOf(false) }
     var containerQuery by remember { mutableStateOf("") }
     var sortByRam by remember { mutableStateOf(false) }
+    var serviceFilter by remember { mutableIntStateOf(0) } // 0=All, 1=UP, 2=DOWN
 
     var metrics by remember { mutableStateOf(ServerMetrics()) }
     var services by remember { mutableStateOf<List<ServiceStatus>>(emptyList()) }
@@ -671,6 +693,36 @@ fun SavarezMonitorApp() {
                 }
             }
 
+            val warnings = remember(metrics, services) {
+                buildList {
+                    metrics.cpuTempC?.let { if (it > 75.0) add("Suhu CPU tinggi (${"%.0f".format(it)}°C)") }
+                    if (metrics.diskRoot.mounted && metrics.diskRoot.percent > 85.0) {
+                        add("OS Disk (/) hampir penuh (${"%.1f".format(metrics.diskRoot.percent)}%)")
+                    }
+                    if (metrics.diskBackup.mounted && metrics.diskBackup.percent > 85.0) {
+                        add("Backup Disk hampir penuh (${"%.1f".format(metrics.diskBackup.percent)}%)")
+                    }
+                    val downCount = services.count { !it.up }
+                    if (downCount > 0) add("$downCount service sedang DOWN")
+                }
+            }
+            if (warnings.isNotEmpty()) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFF59E0B).copy(alpha = 0.18f)),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(warnings.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = Color(0xFFFDE68A))
+                    }
+                }
+            }
+
             PullToRefreshBox(
                 isRefreshing = isManualRefreshing,
                 onRefresh = {
@@ -760,6 +812,33 @@ fun SavarezMonitorApp() {
                             maxVal = maxNet,
                             accentColor = Color(0xFF22D3EE)
                         )
+                    }
+                    metrics.adguardStats?.let { ag ->
+                        item {
+                            Card(
+                                shape = RoundedCornerShape(20.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.Security, contentDescription = null, tint = Color(0xFF10B981))
+                                        Spacer(Modifier.width(8.dp))
+                                        Column {
+                                            Text("AdGuard Home", fontWeight = FontWeight.SemiBold)
+                                            Text("DNS Filtering Stats", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("${ag.dnsQueries} queries", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                        Text("${ag.blockedFiltering} blocked", style = MaterialTheme.typography.labelSmall, color = Color(0xFFEF4444))
+                                    }
+                                }
+                            }
+                        }
                     }
                     item {
                         DiskCard(
@@ -961,7 +1040,43 @@ fun SavarezMonitorApp() {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(vertical = 12.dp)
                 ) {
-                    val serviceRows = services.chunked(2)
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = serviceFilter == 0,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    serviceFilter = 0
+                                },
+                                label = { Text("Semua (${services.size})") }
+                            )
+                            FilterChip(
+                                selected = serviceFilter == 1,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    serviceFilter = 1
+                                },
+                                label = { Text("UP (${services.count { it.up }})") }
+                            )
+                            FilterChip(
+                                selected = serviceFilter == 2,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    serviceFilter = 2
+                                },
+                                label = { Text("DOWN (${services.count { !it.up }})") }
+                            )
+                        }
+                    }
+                    val filteredServices = when (serviceFilter) {
+                        1 -> services.filter { it.up }
+                        2 -> services.filter { !it.up }
+                        else -> services
+                    }
+                    val serviceRows = filteredServices.chunked(2)
                     items(serviceRows, key = { row -> row.joinToString(",") { it.name } }) { row ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
