@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.LinearEasing
@@ -931,6 +932,7 @@ fun SavarezMonitorApp() {
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                                     cm.setPrimaryClip(ClipData.newPlainText("host_ip", metrics.activeHost))
+                                                    Toast.makeText(context, "IP tersalin: ${metrics.activeHost}", Toast.LENGTH_SHORT).show()
                                                 },
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                                 modifier = Modifier.height(32.dp)
@@ -1271,6 +1273,7 @@ fun SavarezMonitorApp() {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("container", ct.name))
+                    Toast.makeText(context, "Disalin: ${ct.name}", Toast.LENGTH_SHORT).show()
                     selectedContainer = null
                 }) {
                     Text("Salin Nama")
