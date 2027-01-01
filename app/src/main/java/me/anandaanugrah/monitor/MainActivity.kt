@@ -11,7 +11,12 @@ import android.os.Bundle
 import android.os.Environment
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -1374,7 +1379,7 @@ fun SavarezMonitorApp() {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Savarez Monitor v3.3.0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Savarez Monitor v3.4.0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             showUpdateDialog = true
@@ -1590,11 +1595,27 @@ private fun DiskCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Text(
-                    text = "R: ${formatDiskRate(io.readKb)} · W: ${formatDiskRate(io.writeKb)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                val isReading = io.readKb > 1.0
+                val isWriting = io.writeKb > 1.0
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (isReading || isWriting) {
+                        Canvas(modifier = Modifier.size(6.dp)) {
+                            drawCircle(color = if (isWriting) Color(0xFFF59E0B) else Color(0xFF10B981))
+                        }
+                    }
+                    Text(
+                        text = "R: ${formatDiskRate(io.readKb)} · W: ${formatDiskRate(io.writeKb)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = when {
+                            isWriting -> Color(0xFFF59E0B)
+                            isReading -> Color(0xFF10B981)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
             }
         }
     }
@@ -1607,6 +1628,17 @@ private fun WavyProgressBar(
     trackColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val infiniteTransition = rememberInfiniteTransition(label = "waveTransition")
+    val phase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * Math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "wavePhase"
+    )
+
     Canvas(modifier = modifier) {
         val centerY = size.height / 2f
         val strokeWidth = 4.dp.toPx()
@@ -1621,16 +1653,17 @@ private fun WavyProgressBar(
             cap = StrokeCap.Round
         )
 
-        // Wavy active progress line
+        // Animated flowing wavy active progress line
         if (endX > 1f) {
             val amplitude = (size.height * 0.28f).coerceAtLeast(2f)
             val wavelength = 24.dp.toPx()
             val path = Path()
             val step = 3f
             var x = 0f
-            path.moveTo(0f, centerY)
+            val firstY = centerY + sin(-phase) * amplitude
+            path.moveTo(0f, firstY)
             while (x <= endX) {
-                val y = centerY + sin((x / wavelength) * (2.0 * Math.PI)).toFloat() * amplitude
+                val y = centerY + sin((x / wavelength) * (2.0 * Math.PI) - phase).toFloat() * amplitude
                 path.lineTo(x, y)
                 x += step
             }
