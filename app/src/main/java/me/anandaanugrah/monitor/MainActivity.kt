@@ -1,10 +1,12 @@
 package me.anandaanugrah.monitor
 
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.animateFloatAsState
@@ -525,6 +527,9 @@ fun SavarezMonitorApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
     var showAlertHistory by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var updateInfoText by remember { mutableStateOf("Memeriksa versi terbaru...") }
+    var updateDownloadUrl by remember { mutableStateOf<String?>(null) }
     var alertLog by remember { mutableStateOf<List<String>>(emptyList()) }
     var lastAlertKey by remember { mutableStateOf("") }
     var containerQuery by remember { mutableStateOf("") }
@@ -1003,10 +1008,12 @@ fun SavarezMonitorApp() {
                                 )
                             }
                         }
-                        val filteredContainers = containers
-                            .filter { it.name.contains(containerQuery.trim(), ignoreCase = true) }
-                            .let { list -> if (sortByRam) list.sortedByDescending { it.memMb } else list.sortedByDescending { it.cpuPercent } }
-                        val containerRows = filteredContainers.chunked(2)
+                        val containerRows = remember(containers, containerQuery, sortByRam) {
+                            containers
+                                .filter { it.name.contains(containerQuery.trim(), ignoreCase = true) }
+                                .let { list -> if (sortByRam) list.sortedByDescending { it.memMb } else list.sortedByDescending { it.cpuPercent } }
+                                .chunked(2)
+                        }
                         items(containerRows, key = { row -> row.joinToString(",") { it.name } }) { row ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1191,6 +1198,50 @@ fun SavarezMonitorApp() {
         }
     }
 
+    if (showUpdateDialog) {
+        AlertDialog(
+            onDismissRequest = { showUpdateDialog = false },
+            title = { Text("Update Savarez Monitor") },
+            text = {
+                Text(updateInfoText, style = MaterialTheme.typography.bodySmall)
+            },
+            confirmButton = {
+                val dl = updateDownloadUrl
+                if (dl != null) {
+                    TextButton(onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        try {
+                            val req = DownloadManager.Request(Uri.parse(dl))
+                                .setTitle("Savarez Monitor APK")
+                                .setDescription("Mengunduh versi terbaru...")
+                                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "savarez-monitor-latest.apk")
+                            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                            dm.enqueue(req)
+                        } catch (_: Exception) {}
+                        showUpdateDialog = false
+                    }) {
+                        Text("Download APK")
+                    }
+                } else {
+                    TextButton(onClick = {
+                        try {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/AnandaAnugrahHandyanto/savarez-monitor-android/releases"))
+                            )
+                        } catch (_: Exception) {}
+                        showUpdateDialog = false
+                    }) {
+                        Text("Buka Releases")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUpdateDialog = false }) { Text("Tutup") }
+            }
+        )
+    }
+
     if (showAlertHistory) {
         AlertDialog(
             onDismissRequest = { showAlertHistory = false },
@@ -1256,14 +1307,36 @@ fun SavarezMonitorApp() {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Savarez Monitor v3.0.0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Savarez Monitor v3.1.0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            try {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/AnandaAnugrahHandyanto/savarez-monitor-android/releases"))
-                                )
-                            } catch (_: Exception) {}
+                            showUpdateDialog = true
+                            updateInfoText = "Memeriksa versi terbaru..."
+                            updateDownloadUrl = null
+                            scope.launch {
+                                val (info, dlUrl) = withContext(Dispatchers.IO) {
+                                    try {
+                                        val (code, body) = httpGet("https://api.github.com/repos/AnandaAnugrahHandyanto/savarez-monitor-android/releases/latest", timeoutMs = 4000)
+                                        if (code == 200) {
+                                            val obj = JSONObject(body)
+                                            val tag = obj.optString("tag_name", "latest")
+                                            val notes = obj.optString("body", "Tidak ada changelog.").take(1200)
+                                            val assets = obj.optJSONArray("assets")
+                                            var apkUrl: String? = null
+                                            if (assets != null && assets.length() > 0) {
+                                                apkUrl = assets.getJSONObject(0).optString("browser_download_url", null)
+                                            }
+                                            "Versi terbaru: $tag\n\n$notes" to apkUrl
+                                        } else {
+                                            "Gagal membaca rilis otomatis (HTTP $code — repo mungkin private). Kamu bisa buka halaman rilis secara manual." to null
+                                        }
+                                    } catch (e: Exception) {
+                                        "Gagal memeriksa update: ${e.message ?: "error jaringan"}" to null
+                                    }
+                                }
+                                updateInfoText = info
+                                updateDownloadUrl = dlUrl
+                            }
                         }) {
                             Text("Cek Update APK", style = MaterialTheme.typography.labelSmall)
                         }
