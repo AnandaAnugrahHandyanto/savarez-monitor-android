@@ -1,5 +1,10 @@
 # Changelog — Savarez Monitor
 
+## v3.3.0 (2027-01-01)
+- **Floating Navbar:** Bottom navigation bar sekarang mengambang (*floating*) dengan sudut membulat (`28dp`).
+- **Wavy Disk Progress Bar:** Bar progres di kartu `OS Disk` & `Backup Disk` dibuat bergelombang halus (Material 3 expressive style).
+- **Fix Tinggi Kartu CPU vs RAM:** Menambahkan subtitle `Load` di kartu `CPU` agar sejajar dan sama tinggi dengan kartu `RAM`.
+
 ## v3.2.0 (2027-01-01)
 - **Markdown Renderer di Dialog Update:** Judul (`#`, `##`), teks **tebal**, `kode`, dan bullet list (`•`) sekarang tampil rapi di dialog changelog.
 - **Redesain Tab Containers Super Ringan:** Diganti ke list 1 baris ramping dengan indikator dot warna CPU & garis pemisah tipis untuk scrolling 120Hz yang jauh lebih mulus.

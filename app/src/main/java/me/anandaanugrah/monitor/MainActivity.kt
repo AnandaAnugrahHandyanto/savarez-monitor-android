@@ -41,6 +41,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -72,6 +73,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.sin
 
 private const val MAX_HISTORY_POINTS = 30
 
@@ -655,34 +657,47 @@ fun SavarezMonitorApp() {
             )
         },
         bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = {
-                        if (selectedTab != 0) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        selectedTab = 0
-                    },
-                    icon = { Icon(Icons.Default.Dashboard, contentDescription = null) },
-                    label = { Text("Overview") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = {
-                        if (selectedTab != 1) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        selectedTab = 1
-                    },
-                    icon = { Icon(Icons.Default.ViewInAr, contentDescription = null) },
-                    label = { Text("Containers") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = {
-                        if (selectedTab != 2) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        selectedTab = 2
-                    },
-                    icon = { Icon(Icons.Default.Dns, contentDescription = null) },
-                    label = { Text("Services") }
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 8.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(28.dp))
+                ) {
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = {
+                            if (selectedTab != 0) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedTab = 0
+                        },
+                        icon = { Icon(Icons.Default.Dashboard, contentDescription = null) },
+                        label = { Text("Overview") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = {
+                            if (selectedTab != 1) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedTab = 1
+                        },
+                        icon = { Icon(Icons.Default.ViewInAr, contentDescription = null) },
+                        label = { Text("Containers") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 2,
+                        onClick = {
+                            if (selectedTab != 2) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedTab = 2
+                        },
+                        icon = { Icon(Icons.Default.Dns, contentDescription = null) },
+                        label = { Text("Services") }
+                    )
+                }
             }
         }
     ) { padding ->
@@ -785,6 +800,7 @@ fun SavarezMonitorApp() {
                                 modifier = Modifier.weight(1f),
                                 title = "CPU",
                                 valueText = "${"%.1f".format(metrics.cpuPercent)}%",
+                                subtitleText = "Load ${"%.2f".format(metrics.load1)}",
                                 icon = Icons.Default.Memory,
                                 history = cpuHistory,
                                 minVal = 0f,
@@ -1358,7 +1374,7 @@ fun SavarezMonitorApp() {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Savarez Monitor v3.2.0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Savarez Monitor v3.3.0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             showUpdateDialog = true
@@ -1555,9 +1571,11 @@ private fun DiskCard(
                     color = if (disk.mounted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
                 )
             }
-            LinearProgressIndicator(
-                progress = { animatedProgress },
-                modifier = Modifier.fillMaxWidth().height(8.dp)
+            WavyProgressBar(
+                progress = animatedProgress,
+                color = if (disk.mounted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.fillMaxWidth().height(12.dp)
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1578,6 +1596,49 @@ private fun DiskCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun WavyProgressBar(
+    progress: Float,
+    color: Color,
+    trackColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val centerY = size.height / 2f
+        val strokeWidth = 4.dp.toPx()
+        val endX = size.width * progress.coerceIn(0f, 1f)
+
+        // Straight background track
+        drawLine(
+            color = trackColor,
+            start = Offset(0f, centerY),
+            end = Offset(size.width, centerY),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
+        )
+
+        // Wavy active progress line
+        if (endX > 1f) {
+            val amplitude = (size.height * 0.28f).coerceAtLeast(2f)
+            val wavelength = 24.dp.toPx()
+            val path = Path()
+            val step = 3f
+            var x = 0f
+            path.moveTo(0f, centerY)
+            while (x <= endX) {
+                val y = centerY + sin((x / wavelength) * (2.0 * Math.PI)).toFloat() * amplitude
+                path.lineTo(x, y)
+                x += step
+            }
+            drawPath(
+                path = path,
+                color = color,
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
         }
     }
 }
