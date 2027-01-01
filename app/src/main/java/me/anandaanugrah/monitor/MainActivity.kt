@@ -47,6 +47,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -666,13 +667,14 @@ fun SavarezMonitorApp() {
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
             ) {
                 NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
                     tonalElevation = 8.dp,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .shadow(12.dp, RoundedCornerShape(28.dp))
                         .clip(RoundedCornerShape(28.dp))
                 ) {
                     NavigationBarItem(
@@ -923,7 +925,19 @@ fun SavarezMonitorApp() {
                                 ) {
                                     Text("Host: ${metrics.hostname}", fontWeight = FontWeight.SemiBold)
                                     if (metrics.activeHost.isNotBlank()) {
-                                        FilledTonalButton(
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                    cm.setPrimaryClip(ClipData.newPlainText("host_ip", metrics.activeHost))
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                modifier = Modifier.height(32.dp)
+                                            ) {
+                                                Text("Salin IP", style = MaterialTheme.typography.labelMedium)
+                                            }
+                                            FilledTonalButton(
                                             onClick = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 try {
@@ -943,6 +957,7 @@ fun SavarezMonitorApp() {
                                             Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(6.dp))
                                             Text("SSH", style = MaterialTheme.typography.labelMedium)
+                                        }
                                         }
                                     }
                                 }
@@ -1578,6 +1593,7 @@ private fun DiskCard(
             }
             WavyProgressBar(
                 progress = animatedProgress,
+                isActive = io.readKb > 1.0 || io.writeKb > 1.0,
                 color = if (disk.mounted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier.fillMaxWidth().height(12.dp)
@@ -1624,20 +1640,26 @@ private fun DiskCard(
 @Composable
 private fun WavyProgressBar(
     progress: Float,
+    isActive: Boolean,
     color: Color,
     trackColor: Color,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "waveTransition")
-    val phase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wavePhase"
-    )
+    val phase = if (isActive) {
+        val infiniteTransition = rememberInfiniteTransition(label = "waveTransition")
+        val animated by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wavePhase"
+        )
+        animated
+    } else {
+        0f
+    }
 
     Canvas(modifier = modifier) {
         val centerY = size.height / 2f

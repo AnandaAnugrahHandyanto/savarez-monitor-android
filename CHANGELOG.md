@@ -1,8 +1,10 @@
 # Changelog — Savarez Monitor
 
 ## v3.4.0 (2027-01-01)
-- **Animasi Gelombang Disk Berjalan:** Wave progress bar di kartu `OS Disk` & `Backup Disk` sekarang bergerak mulus secara kontinu (*flowing wave*).
+- **Smart Wave Disk Bar:** Gelombang progres di kartu `OS Disk` & `Backup Disk` mengalir saat SSD aktif (`read/write > 1 KB/s`) dan diam halus saat idle agar makin hemat baterai.
 - **Indikator Aktivitas Read/Write SSD:** Dot indikator & warna teks `R/W` otomatis menyala **hijau** saat membaca (*read*) dan **kuning** saat menulis (*write*) ke SSD.
+- **Floating Navbar Translucent + Shadow:** Navbar mengambang terasa lebih ringan dengan efek semi-transparan dan bayangan halus.
+- **Tombol Cepat "Salin IP":** Di kartu `Host Info`, langsung salin IP aktif server ke clipboard.
 
 ## v3.3.0 (2027-01-01)
 - **Floating Navbar:** Bottom navigation bar sekarang mengambang (*floating*) dengan sudut membulat (`28dp`).
